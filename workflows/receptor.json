@@ -1,0 +1,208 @@
+{
+  "name": "demo-receptor-alerta",
+  "nodes": [
+    {
+      "id": "r1",
+      "name": "Receber alerta",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "alerta-atendimento",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "alerta-atendimento-demo"
+    },
+    {
+      "id": "r2",
+      "name": "Validar alerta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Valida o alerta recebido pelo webhook e monta a mensagem do Slack.\n// O build copia esta função para o Code node do workflow receptor.\nfunction validarAlerta(entrada) {\n  const MOTIVOS = {\n    erro_estorno: 'Erro em estorno',\n    falha_integracao: 'Falha em integração',\n    cliente_bloqueado: 'Cliente sem conseguir operar',\n  };\n  const dados = entrada && typeof entrada === 'object' && !Array.isArray(entrada) ? entrada : {};\n  const texto = (valor) => (typeof valor === 'string' || typeof valor === 'number' ? String(valor).trim() : '');\n  // Sem este escape, um texto como <!channel> notificaria o canal inteiro.\n  const escapar = (valor) => valor.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n\n  const ticketId = texto(dados.ticketId);\n  const conversaId = texto(dados.conversaId);\n  const motivo = texto(dados.motivo);\n  const resumo = texto(dados.resumo);\n\n  const erros = [];\n  if (!/^\\d{1,20}$/.test(ticketId)) erros.push('ticketId deve ter só números');\n  if (!/^[A-Za-z0-9_-]{1,64}$/.test(conversaId)) erros.push('conversaId inválido');\n  if (!Object.hasOwn(MOTIVOS, motivo)) erros.push('motivo fora da lista permitida');\n  if (resumo.length < 10 || resumo.length > 500) erros.push('resumo deve ter de 10 a 500 caracteres');\n  if (erros.length > 0) return { valido: false, erros };\n\n  return {\n    valido: true,\n    erros: [],\n    mensagem: [\n      `*${MOTIVOS[motivo]}*`,\n      `Ticket: ${ticketId}`,\n      `Conversa: ${conversaId}`,\n      `Resumo: ${escapar(resumo)}`,\n    ].join('\\n'),\n  };\n}\n\nreturn [{ json: validarAlerta($input.first().json.body) }];"
+      }
+    },
+    {
+      "id": "r3",
+      "name": "Alerta válido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "valido",
+              "leftValue": "={{ $json.valido }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "r4",
+      "name": "Avisar no Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        680,
+        -100
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "#alertas-demo"
+        },
+        "text": "={{ $json.mensagem }}",
+        "otherOptions": {}
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "r5",
+      "name": "Responder sucesso",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        920,
+        -180
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "r6",
+      "name": "Responder falha no Slack",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        920,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, erro: 'O Slack não recebeu o alerta' }) }}",
+        "options": {
+          "responseCode": 502
+        }
+      }
+    },
+    {
+      "id": "r7",
+      "name": "Responder dados inválidos",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        680,
+        160
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, erros: $json.erros }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Receber alerta": {
+      "main": [
+        [
+          {
+            "node": "Validar alerta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar alerta": {
+      "main": [
+        [
+          {
+            "node": "Alerta válido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alerta válido?": {
+      "main": [
+        [
+          {
+            "node": "Avisar no Slack",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder dados inválidos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar no Slack": {
+      "main": [
+        [
+          {
+            "node": "Responder sucesso",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder falha no Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none"
+  }
+}

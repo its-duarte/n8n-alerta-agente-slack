@@ -1,0 +1,9 @@
+{
+  "name": "n8n-alerta-agente-slack",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Agente de IA no n8n que abre alertas no Slack com IDs vindos do contexto",
+  "scripts": { "build": "node scripts/build.mjs", "test": "node --test tests/*.test.mjs" },
+  "engines": { "node": ">=20" }
+}

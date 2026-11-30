@@ -1,0 +1,160 @@
+{
+  "name": "demo-agente-alerta",
+  "nodes": [
+    {
+      "id": "a1",
+      "name": "Executar demo",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a2",
+      "name": "Contexto do atendimento",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c1",
+              "name": "ticketId",
+              "value": "1001",
+              "type": "string"
+            },
+            {
+              "id": "c2",
+              "name": "conversaId",
+              "value": "conversa-demo-1",
+              "type": "string"
+            },
+            {
+              "id": "c3",
+              "name": "mensagem",
+              "value": "Pedi o estorno do pedido, a tela mostra erro e o valor não voltou para o cliente.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a3",
+      "name": "Agente de suporte",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        460,
+        0
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.mensagem }}",
+        "options": {
+          "systemMessage": "Você atende clientes da Loja Modelo, uma empresa fictícia.\nUse enviar_alerta uma única vez quando houver erro em estorno, falha em integração ou cliente sem conseguir operar.\nEscreva só o motivo e o resumo. O sistema preenche os IDs; nunca os peça ao cliente.\nNão inclua dados pessoais no resumo.\nSó diga que o time foi avisado se a ferramenta responder ok: true.",
+          "maxIterations": 3
+        }
+      }
+    },
+    {
+      "id": "a4",
+      "name": "Modelo de IA",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        380,
+        220
+      ],
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "gpt-4o-mini"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a5",
+      "name": "enviar_alerta",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.2,
+      "position": [
+        580,
+        220
+      ],
+      "parameters": {
+        "toolDescription": "Avisa o time interno sobre um problema que precisa de uma pessoa.",
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/alerta-atendimento",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ticketId: $('Contexto do atendimento').first().json.ticketId, conversaId: $('Contexto do atendimento').first().json.conversaId, motivo: $fromAI('motivo', 'Um destes valores: erro_estorno, falha_integracao, cliente_bloqueado', 'string'), resumo: $fromAI('resumo', 'Resumo do problema, de 10 a 500 caracteres, sem dados pessoais', 'string') }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Executar demo": {
+      "main": [
+        [
+          {
+            "node": "Contexto do atendimento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contexto do atendimento": {
+      "main": [
+        [
+          {
+            "node": "Agente de suporte",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Modelo de IA": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agente de suporte",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "enviar_alerta": {
+      "ai_tool": [
+        [
+          {
+            "node": "Agente de suporte",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none"
+  }
+}
